@@ -134,7 +134,7 @@ async function saveNewClient(){
  }catch(e){fail(e)}
 }
 function addItem(data={}){
- const el=document.createElement("div");el.className="article";el.dataset.id=uid();
+ const el=document.createElement("div");el.className="article order-item";el.dataset.id=uid();
  if(data.graphicPath)el.dataset.graphicPath=data.graphicPath;
  el.innerHTML=`<div class="article-head"><b>Articolo</b><button type="button" onclick="this.closest('.article').remove();calc()">🗑️</button></div>
  <label style="margin-top:10px">Articolo<select class="prod"><option value="">Seleziona articolo</option>${products.map(p=>`<option value="${p.id}" ${data.productId===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label>
@@ -253,7 +253,7 @@ async function createQuotePdf(orderId){
   else{const url=URL.createObjectURL(file),a=document.createElement("a");a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);toast("Preventivo PDF creato");}
  }catch(e){if(e?.name!=="AbortError")fail(e)}
 }
-function calc(){let subtotal=0;document.querySelectorAll(".article").forEach(a=>subtotal+=num(a.querySelector(".qty").value)*num(a.querySelector(".sell").value));const discount=Math.min(Math.max(0,num($("odiscount")?.value)),subtotal);const total=Math.max(0,subtotal-discount),ship=getShipping();if($("sum"))$("sum").innerHTML=`<div><div class="muted">Subtotale</div><div class="big">${money(subtotal)}</div></div><div><div class="muted">Sconto</div><div class="big">${discount?"− ":""}${money(discount)}</div></div><div><div class="muted">Totale ordine</div><div class="big">${money(total)}</div></div>${ship.enabled?`<div><div class="muted">Spedizione</div><div class="big">${money(ship.cost)}</div></div><div><div class="muted">Totale cliente</div><div class="big">${money(total+ship.cost)}</div></div>`:""}`;if($("total"))$("total").textContent=money(total)}
+function calc(){let subtotal=0;document.querySelectorAll(".order-item").forEach(a=>subtotal+=num(a.querySelector(".qty").value)*num(a.querySelector(".sell").value));const discount=Math.min(Math.max(0,num($("odiscount")?.value)),subtotal);const total=Math.max(0,subtotal-discount),ship=getShipping();if($("sum"))$("sum").innerHTML=`<div><div class="muted">Subtotale</div><div class="big">${money(subtotal)}</div></div><div><div class="muted">Sconto</div><div class="big">${discount?"− ":""}${money(discount)}</div></div><div><div class="muted">Totale ordine</div><div class="big">${money(total)}</div></div>${ship.enabled?`<div><div class="muted">Spedizione</div><div class="big">${money(ship.cost)}</div></div><div><div class="muted">Totale cliente</div><div class="big">${money(total+ship.cost)}</div></div>`:""}`;if($("total"))$("total").textContent=money(total)}
 function previewGraphic(el){
  const f=el.querySelector(".graphic").files[0];if(!f)return;
  const rd=new FileReader();rd.onload=()=>{el.dataset.graphicData=rd.result;el.querySelector(".preview-area").innerHTML=`<div class="preview"><img src="${rd.result}"><div class="wm">WOOD GARAGE 24</div></div>`};rd.readAsDataURL(f)
@@ -263,7 +263,7 @@ async function loadExistingGraphic(el,path){
   el.dataset.graphicPath=path;const r=await sb.storage.from("wood-garage-grafiche").createSignedUrl(path,3600);if(r.error||!r.data?.signedUrl)return;el.querySelector(".preview-area").innerHTML=`<div class="preview"><img src="${r.data.signedUrl}"><div class="wm">WOOD GARAGE 24</div></div><div class="muted">Grafica attuale · scegli un nuovo file per sostituirla</div>`}catch(e){}
 }
 function collect(){
- return [...document.querySelectorAll(".article")].map(a=>{const p=products.find(x=>x.id===a.querySelector(".prod").value);return{productId:p?.id||null,productName:p?.name||"Altro / nuovo",qty:Math.max(1,num(a.querySelector(".qty").value)),sell:Math.max(0,num(a.querySelector(".sell").value)),cost:+(p?.purchase_cost||0),notes:a.querySelector(".notes").value.trim(),extra:a.querySelector(".extra").value.trim(),graphicData:a.dataset.graphicData||null,graphicPath:a.dataset.graphicPath||null}}).filter(x=>x.productName&&x.sell>=0)}
+ return [...document.querySelectorAll(".order-item")].map(a=>{const p=products.find(x=>x.id===a.querySelector(".prod").value);return{productId:p?.id||null,productName:p?.name||"Altro / nuovo",qty:Math.max(1,num(a.querySelector(".qty").value)),sell:Math.max(0,num(a.querySelector(".sell").value)),cost:+(p?.purchase_cost||0),notes:a.querySelector(".notes").value.trim(),extra:a.querySelector(".extra").value.trim(),graphicData:a.dataset.graphicData||null,graphicPath:a.dataset.graphicPath||null}}).filter(x=>x.productName&&x.sell>=0)}
 async function uploadGraphic(orderId,itemId,data){
  if(!data)return null;const m=data.match(/^data:(image\/[^;]+);base64,(.+)$/);if(!m)return null;
  const mime=m[1],bytes=Uint8Array.from(atob(m[2]),c=>c.charCodeAt(0)),ext=mime.includes("png")?"png":mime.includes("webp")?"webp":"jpg";
