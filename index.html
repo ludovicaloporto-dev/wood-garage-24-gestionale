@@ -73,10 +73,10 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&
 const uid=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random());
 function toast(m){const d=document.createElement("div");d.className="toast";d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),2200)}
 function fail(e){console.error(e);alert(e?.message||String(e))}
-function goNav(v){currentView=v;document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.v===v));({home,orders,stock,cash,clients,backup}[v]||home)()}
+function goNav(v){currentView=v;document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.v===v));({home,orders,stock,cash,reports,clients,backup}[v]||home)()}
 
 $("nav").innerHTML=[
- ["home","🏠 Home"],["orders","🧾 Ordini"],["stock","📦 Magazzino"],["cash","💰 Cassa"],["clients","👥 Clienti"],["backup","⚙️ Dati"]
+ ["home","🏠 Home"],["orders","🧾 Ordini"],["stock","📦 Magazzino"],["cash","💰 Cassa"],["reports","📊 Report mensili"],["clients","👥 Clienti"],["backup","⚙️ Dati"]
 ].map(x=>`<button type="button" data-v="${x[0]}" onclick="goNav('${x[0]}')">${x[1]}</button>`).join("");
 
 function authScreen(){
@@ -408,6 +408,39 @@ async function deleteProduct(id){
 }
 async function editProduct(id){try{const p=db.products.find(x=>x.id===id),name=prompt("Nome prodotto",p.name);if(name===null)return;p.name=name.trim()||p.name;p.qty=Math.max(0,num(prompt("Quantità",String(p.qty))));p.min=Math.max(0,num(prompt("Scorta minima",String(p.min))));p.cost=Math.max(0,num(prompt("Costo acquisto attuale",String(p.cost).replace(".", ","))));p.sell=Math.max(0,num(prompt("Prezzo pubblico",String(p.sell).replace(".", ","))));const r=await sb.from("products").update({name:p.name,quantity:p.qty,minimum_quantity:p.min,purchase_cost:p.cost,public_price:p.sell}).eq("id",id);if(r.error)throw r.error;await loadOnline();stock();toast("Prodotto aggiornato")}catch(e){fail(e)}}
 
+function reports(){
+ const now=new Date(),month=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
+ $("app").innerHTML='<div class="row"><div><h1>📊 Report mensili</h1><div class="muted">Controlla vendite, incassi e spese mese per mese.</div></div><button type="button" onclick="goNav(\'home\')">← Dashboard</button></div>'+
+ '<div class="card"><label>Seleziona mese<input id="reportMonth" type="month" value="'+month+'" onchange="renderMonthlyReport()"></label></div><div id="monthlyReportContent"></div>';
+ renderMonthlyReport();
+}
+function renderMonthlyReport(){
+ const field=$("reportMonth"),box=$("monthlyReportContent");if(!field||!box||!field.value)return;
+ const month=field.value,orders=db.orders.filter(o=>String(o.date||"").slice(0,7)===month);
+ const movements=db.movements.filter(m=>String(m.date||"").slice(0,7)===month);
+ const orderValue=orders.reduce((a,o)=>a+(+o.total||0),0);
+ const orderCost=orders.reduce((a,o)=>a+(+o.cost||0),0);
+ const gross=orderValue-orderCost;
+ const received=movements.filter(m=>m.type==="in").reduce((a,m)=>a+(+m.amount||0),0);
+ const expenses=movements.filter(m=>m.type==="out").reduce((a,m)=>a+(+m.amount||0),0);
+ const outstanding=orders.reduce((a,o)=>a+Math.max(0,(+o.total||0)-(+o.paid||0)),0);
+ const customers=new Set(orders.map(o=>(o.customer||"").trim().toLowerCase()).filter(Boolean)).size;
+ const best={};
+ orders.forEach(o=>(o.items||[]).forEach(i=>{const name=i.productName||"Articolo";best[name]=(best[name]||0)+(+i.qty||0)}));
+ const top=Object.entries(best).sort((a,b)=>b[1]-a[1]).slice(0,8);
+ const fmt=month.split("-").reverse().join("/");
+ const card=(label,value,desc)=>'<div class="card stat"><div class="muted">'+label+'</div><div class="big">'+money(value)+'</div><div class="small muted">'+desc+'</div></div>';
+ box.innerHTML='<h2>'+fmt+'</h2><div class="grid">'+
+ card("Totale ordini",orderValue,"Valore degli ordini inseriti in questo mese.")+
+ card("Guadagno lordo",gross,"Totale ordini meno costo dei materiali associati agli ordini.")+
+ card("Soldi incassati",received,"Pagamenti registrati in cassa durante questo mese.")+
+ card("Uscite registrate",expenses,"Spese registrate in cassa durante questo mese.")+
+ card("Ancora da incassare",outstanding,"Residuo attuale degli ordini inseriti in questo mese.")+
+ '<div class="card stat"><div class="muted">Clienti serviti</div><div class="big">'+customers+'</div><div class="small muted">Clienti distinti con almeno un ordine nel mese.</div></div></div>'+
+ '<div class="card"><h2>Riepilogo del mese</h2><div class="row"><span>Numero ordini</span><b>'+orders.length+'</b></div><div class="row"><span>Incassi meno uscite</span><b>'+money(received-expenses)+'</b></div><div class="row"><span>Ordini ancora aperti</span><b>'+orders.filter(o=>o.status!=="Consegnato").length+'</b></div></div>'+
+ '<div class="card"><h2>Articoli più venduti</h2>'+(top.length?'<div class="scroll"><table><tr><th>Articolo</th><th class="right">Quantità</th></tr>'+top.map(x=>'<tr><td>'+esc(x[0])+'</td><td class="right">'+x[1]+'</td></tr>').join("")+'</table></div>':'<div class="empty">Nessun articolo negli ordini di questo mese.</div>')+'</div>'+
+ '<div class="card"><h2>Ordini del mese</h2>'+(orders.length?'<div class="scroll"><table><tr><th>Ordine</th><th>Cliente</th><th>Data</th><th>Totale</th><th>Stato</th></tr>'+orders.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(o=>'<tr class="click" onclick="viewOrder(\''+o.id+'\')"><td>#'+o.number+'</td><td>'+esc(o.customer)+'</td><td>'+esc(o.date||"")+'</td><td>'+money(o.total)+'</td><td>'+esc(o.status)+'</td></tr>').join("")+'</table></div>':'<div class="empty">Nessun ordine inserito in questo mese.</div>')+'</div>';
+}
 function cash(){
  const inc=db.movements.filter(x=>x.type==="in").reduce((a,x)=>a+x.amount,0),out=db.movements.filter(x=>x.type==="out").reduce((a,x)=>a+x.amount,0);
  cashPage=1;
