@@ -165,8 +165,11 @@ function toggleOrderSelection(id,checked){const s=window._selectedOrders||(windo
 function selectAllOpenOrders(){window._selectedOrders=new Set(db.orders.filter(o=>o.status!=="Consegnato").map(o=>o.id));renderOrderTable()}
 function clearOrderSelection(){window._selectedOrders=new Set();renderOrderTable()}
 function printSelectedOrders(){
- const ids=[...(window._selectedOrders||new Set())];
- if(!ids.length)return alert("Seleziona almeno un ordine aperto.");
+ const q=($("searchOrder")?.value||"").toLowerCase(),status=$("filterStatus")?.value||"";
+ const visibleOrders=db.orders.filter(o=>(!q||(o.customer+" "+o.phone).toLowerCase().includes(q))&&(!status||o.status===status));
+ const visibleIds=new Set(visibleOrders.map(o=>o.id));
+ const ids=[...(window._selectedOrders||new Set())].filter(id=>visibleIds.has(id));
+ if(!ids.length)return alert("Non ci sono ordini selezionati che corrispondono ai filtri attivi.");
  const rows=ids.map(id=>db.orders.find(o=>o.id===id)).filter(Boolean);
  const printHtml=`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Ordini Wood Garage 24</title><style>
  body{font-family:Arial,sans-serif;color:#111;background:#fff;margin:0}
