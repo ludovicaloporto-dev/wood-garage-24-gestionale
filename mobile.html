@@ -217,12 +217,17 @@ async function createQuotePdf(orderId){
  try{
   const o=orders.find(x=>x.id===orderId);if(!o)return;if(!window.jspdf?.jsPDF)throw new Error("Generatore PDF non disponibile. Riprova tra poco.");
   const {jsPDF}=window.jspdf,doc=new jsPDF(),pageW=doc.internal.pageSize.getWidth(),pageH=doc.internal.pageSize.getHeight(),left=20,right=20,usable=pageW-left-right;
-  const customerTotal=(+o.total||0)+(+o.shipping_cost||0);
-  const rawDeposit=prompt("Acconto richiesto alla cliente (€). Lascia 0 se non è previsto:","0");if(rawDeposit===null)return;
-  const deposit=Math.max(0,num(rawDeposit));if(deposit>customerTotal)return alert("L’acconto richiesto non può superare il totale del preventivo.");
-  const balance=Math.max(0,customerTotal-deposit);
+  const isPaid=(+o.paid||0)>=(+o.total||0),customerTotal=(+o.total||0)+(+o.shipping_cost||0);
+  let deposit=0,balance=customerTotal,paymentDate="";
+  if(isPaid){
+   try{const pr=await sb.from("payments").select("payment_date").eq("order_id",orderId).order("payment_date",{ascending:false}).limit(1);if(!pr.error&&pr.data?.length)paymentDate=pr.data[0].payment_date||"";}catch(e){}
+  }else{
+   const rawDeposit=prompt("Acconto richiesto alla cliente (€). Lascia 0 se non è previsto:","0");if(rawDeposit===null)return;
+   deposit=Math.max(0,num(rawDeposit));if(deposit>customerTotal)return alert("L’acconto richiesto non può superare il totale del preventivo.");
+   balance=Math.max(0,customerTotal-deposit);
+  }
   doc.setFont("helvetica","bold");doc.setFontSize(20);doc.text("WOOD GARAGE 24",left,22);
-  doc.setFontSize(11);doc.setFont("helvetica","normal");doc.text("PREVENTIVO",left,31);doc.text("Ordine #"+o.order_number,pageW-60,22);doc.text("Data: "+(o.order_date||new Date().toISOString().slice(0,10)),pageW-60,29);
+  doc.setFontSize(11);doc.setFont("helvetica","normal");doc.text(isPaid?"RICEVUTA DI PAGAMENTO":"PREVENTIVO",left,31);doc.text("Ordine #"+o.order_number,pageW-60,22);doc.text("Data: "+(o.order_date||new Date().toISOString().slice(0,10)),pageW-60,29);
   doc.text("Cliente: "+String(o.customer_name||""),left,45);if(o.customer_phone)doc.text("Telefono: "+String(o.customer_phone),left,52);
   let y=66;
   const ensure=(height)=>{if(y+height>pageH-22){doc.addPage();y=20;}};
@@ -240,17 +245,19 @@ async function createQuotePdf(orderId){
    doc.text(String(i.quantity),xQty,y);doc.text(money(i.public_price_unit),xPrice,y);doc.text(money((+i.quantity||0)*(+i.public_price_unit||0)),xTotal,y);
    y+=rowH;doc.setDrawColor(175);doc.setLineWidth(.45);doc.line(left,y-2,pageW-right,y-2);y+=5;
   }
-  ensure(55);doc.setFont("helvetica","normal");doc.setFontSize(10);const subtotal=(+o.total||0)+(+o.discount||0);
+  ensure(65);doc.setFont("helvetica","normal");doc.setFontSize(10);const subtotal=(+o.total||0)+(+o.discount||0);
   doc.text("Subtotale: "+money(subtotal),pageW-right,y,{align:"right"});y+=7;
   if((+o.discount||0)>0){doc.text("Sconto applicato: − "+money(o.discount),pageW-right,y,{align:"right"});y+=7;}
   if(o.shipping_enabled&&(+o.shipping_cost||0)>0){doc.text("Spedizione: "+money(o.shipping_cost),pageW-right,y,{align:"right"});y+=7;}
-  doc.setFont("helvetica","bold");doc.setFontSize(14);doc.text("Totale da corrispondere: "+money(customerTotal),pageW-right,y,{align:"right"});y+=9;
-  doc.setFont("helvetica","normal");doc.setFontSize(11);doc.text("Acconto richiesto: "+money(deposit),pageW-right,y,{align:"right"});y+=7;doc.text("Saldo da versare: "+money(balance),pageW-right,y,{align:"right"});y+=9;
+  doc.setFont("helvetica","bold");doc.setFontSize(14);doc.text((isPaid?"Totale ordine: ":"Totale da corrispondere: ")+money(isPaid?o.total:customerTotal),pageW-right,y,{align:"right"});y+=9;
+  doc.setFont("helvetica","normal");doc.setFontSize(11);
+  if(isPaid){doc.text("Pagamento ricevuto: "+money(o.paid),pageW-right,y,{align:"right"});y+=7;doc.text("Stato pagamento: SALDATO",pageW-right,y,{align:"right"});y+=7;if(paymentDate){doc.text("Data ultimo pagamento: "+paymentDate,pageW-right,y,{align:"right"});y+=7;}y+=2;}
+  else{doc.text("Acconto richiesto: "+money(deposit),pageW-right,y,{align:"right"});y+=7;doc.text("Saldo da versare: "+money(balance),pageW-right,y,{align:"right"});y+=9;}
   if(o.shipping_enabled){ensure(28);doc.setFontSize(9);doc.text("Spedizione: "+String(o.shipping_name||""),left,y);y+=5;doc.text(String(o.shipping_address||""),left,y);y+=5;doc.text(String((o.shipping_cap||"")+" "+(o.shipping_city||"")+(o.shipping_province?" ("+o.shipping_province+")":"")),left,y);y+=8;}
-  line("Preventivo Wood Garage 24 · Importo riferito all'ordine indicato.",left,9,false);
-  const file=new File([doc.output("blob")],"Preventivo_Ordine_"+o.order_number+".pdf",{type:"application/pdf"});
-  if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]})))await navigator.share({title:"Preventivo Wood Garage 24 · Ordine #"+o.order_number,text:"Preventivo per "+o.customer_name,files:[file]});
-  else{const url=URL.createObjectURL(file),a=document.createElement("a");a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);toast("Preventivo PDF creato");}
+  line(isPaid?"Wood Garage 24 · Riepilogo dei pagamenti registrati nel gestionale. Documento non fiscale.":"Preventivo Wood Garage 24 · Importo riferito all'ordine indicato.",left,9,false);
+  const file=new File([doc.output("blob")],(isPaid?"Ricevuta_Pagamento_Ordine_":"Preventivo_Ordine_")+o.order_number+".pdf",{type:"application/pdf"});
+  if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]})))await navigator.share({title:(isPaid?"Ricevuta di pagamento":"Preventivo")+" Wood Garage 24 · Ordine #"+o.order_number,text:(isPaid?"Ricevuta di pagamento per ":"Preventivo per ")+o.customer_name,files:[file]});
+  else{const url=URL.createObjectURL(file),a=document.createElement("a");a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);toast(isPaid?"Ricevuta PDF creata":"Preventivo PDF creato");}
  }catch(e){if(e?.name!=="AbortError")fail(e)}
 }
 function calc(){let subtotal=0;document.querySelectorAll(".order-item").forEach(a=>subtotal+=num(a.querySelector(".qty").value)*num(a.querySelector(".sell").value));const discount=Math.min(Math.max(0,num($("odiscount")?.value)),subtotal);const total=Math.max(0,subtotal-discount),ship=getShipping();if($("sum"))$("sum").innerHTML=`<div><div class="muted">Subtotale</div><div class="big">${money(subtotal)}</div></div><div><div class="muted">Sconto</div><div class="big">${discount?"− ":""}${money(discount)}</div></div><div><div class="muted">Totale ordine</div><div class="big">${money(total)}</div></div>${ship.enabled?`<div><div class="muted">Spedizione</div><div class="big">${money(ship.cost)}</div></div><div><div class="muted">Totale cliente</div><div class="big">${money(total+ship.cost)}</div></div>`:""}`;if($("total"))$("total").textContent=money(total)}
