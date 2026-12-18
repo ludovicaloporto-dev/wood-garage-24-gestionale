@@ -505,16 +505,18 @@ async function editClient(id){
 async function addClient(){try{const name=prompt("Nome e cognome");if(!name)return;const phone=prompt("Telefono / WhatsApp","")||"";const r=await sb.from("clients").insert({name:name.trim(),phone});if(r.error)throw r.error;await loadOnline();clients();toast("Cliente aggiunto")}catch(e){fail(e)}}
 function backup(){$("app").innerHTML=`<h1>Dati</h1><div class="card"><h2>Account online</h2><p class="muted">Account: ${esc(currentUser?.email||"")}</p><button type="button" onclick="signout()">🚪 Esci</button></div><div class="card"><h2>Database</h2><p class="muted">Il database è online su Supabase. I dati principali vengono sincronizzati quando accedi con lo stesso account.</p></div>`}
 
+sb.auth.onAuthStateChange((event,session)=>{
+ if(event==="PASSWORD_RECOVERY"){passwordRecoveryScreen();return}
+ if(event==="SIGNED_IN"&&recoveryMode){return}
+ if(event==="SIGNED_OUT"){currentUser=null;recoveryMode=false;authScreen()}
+});
 (async function start(){
  try{
   const r=await sb.auth.getSession();if(r.error)throw r.error;
+  if(recoveryMode){passwordRecoveryScreen();return}
   if(r.data.session){currentUser=r.data.session.user;await boot()}else authScreen();
  }catch(e){$("app").innerHTML=`<div class="card warn"><h2>Errore di avvio</h2><p>${esc(e.message)}</p></div>`}
 })();
-sb.auth.onAuthStateChange((event,session)=>{
- if(event==="PASSWORD_RECOVERY"){passwordRecoveryScreen();return}
- if(event==="SIGNED_OUT"){currentUser=null;recoveryMode=false;authScreen()}
-});
 </script>
 
 </body>
