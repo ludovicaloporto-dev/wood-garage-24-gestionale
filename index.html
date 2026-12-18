@@ -95,6 +95,35 @@ function authScreen(){
  </div>
  </div></div>`;
 }
+let recoveryMode=false;
+function passwordRecoveryScreen(){
+ recoveryMode=true;
+ $("nav").innerHTML="";
+ $("app").innerHTML=`<div style="max-width:460px;margin:50px auto">
+ <div class="card" style="text-align:center">
+ <img src="logo.png" style="width:180px;max-height:120px;object-fit:contain" alt="Wood Garage 24">
+ <h1 style="margin:0 0 5px">Nuova password</h1>
+ <div class="muted" style="margin-bottom:20px">Scegli una nuova password per il gestionale.</div>
+ <div id="authMsg" class="small" style="margin-bottom:10px"></div>
+ <label style="text-align:left">Nuova password<input id="newPassword" type="password" autocomplete="new-password" placeholder="Almeno 6 caratteri"></label>
+ <label style="text-align:left;margin-top:10px">Conferma password<input id="confirmPassword" type="password" autocomplete="new-password" placeholder="Ripeti la password"></label>
+ <div class="actions" style="justify-content:center"><button type="button" class="primary" onclick="updatePassword()">Salva nuova password</button></div>
+ </div></div>`;
+}
+async function updatePassword(){
+ try{
+  const password=$("newPassword").value,confirmPassword=$("confirmPassword").value;
+  if(password.length<6)return authMsg("La password deve contenere almeno 6 caratteri.");
+  if(password!==confirmPassword)return authMsg("Le due password non coincidono.");
+  const r=await sb.auth.updateUser({password});
+  if(r.error)return authMsg(r.error.message);
+  recoveryMode=false;
+  authMsg("Password aggiornata! Ora accedi al gestionale con la nuova password.");
+  await sb.auth.signOut();
+  authScreen();
+  authMsg("Password aggiornata! Accedi con la nuova password.");
+ }catch(e){if($("authMsg"))authMsg(e.message);else fail(e)}
+}
 function authMsg(m){$("authMsg").textContent=m}
 async function login(){
  try{
@@ -482,7 +511,10 @@ function backup(){$("app").innerHTML=`<h1>Dati</h1><div class="card"><h2>Account
   if(r.data.session){currentUser=r.data.session.user;await boot()}else authScreen();
  }catch(e){$("app").innerHTML=`<div class="card warn"><h2>Errore di avvio</h2><p>${esc(e.message)}</p></div>`}
 })();
-sb.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT"){currentUser=null;authScreen()}});
+sb.auth.onAuthStateChange((event,session)=>{
+ if(event==="PASSWORD_RECOVERY"){passwordRecoveryScreen();return}
+ if(event==="SIGNED_OUT"){currentUser=null;recoveryMode=false;authScreen()}
+});
 </script>
 
 </body>
