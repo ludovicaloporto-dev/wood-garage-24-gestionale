@@ -174,26 +174,38 @@ async function shareGraphic(orderId){
   else{const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);toast("Grafica pronta da condividere");}
  }catch(e){if(e?.name!=="AbortError")fail(e)}
 }
-async function registerPaymentMobile(id){
+function registerPaymentMobile(id){
+ const o=orders.find(x=>x.id===id);if(!o)return;
+ const remaining=Math.max(0,Math.round(((+o.total||0)-(+o.paid||0))*100)/100);
+ if(remaining<=0)return alert("Questo ordine è già completamente pagato.");
+ const layer=document.createElement("div");layer.id="payment-modal-mobile";
+ layer.style.cssText="position:fixed;inset:0;background:#0008;z-index:100;display:flex;align-items:center;justify-content:center;padding:16px";
+ layer.innerHTML=`<div role="dialog" aria-modal="true" style="background:#fff;border-radius:16px;padding:18px;width:100%;max-width:440px;box-shadow:0 10px 35px #0004">
+ <h2 style="margin:0 0 8px">Registra pagamento</h2>
+ <p class="muted">Ordine #${esc(o.order_number)} · ${esc(o.customer_name)}</p>
+ <p>Saldo residuo: <strong>${money(remaining)}</strong></p>
+ <label>Importo pagato €<input id="paymentAmountMobile" type="text" inputmode="decimal" autocomplete="off" placeholder="Es. 14,00" value="${remaining.toFixed(2).replace(".",",")}"></label>
+ <div id="paymentErrorMobile" class="muted" style="color:#b3261e;min-height:18px"></div>
+ <div class="actions"><button type="button" class="primary" onclick="confirmPaymentMobile('${o.id}')">Conferma pagamento</button><button type="button" onclick="closePaymentModalMobile()">Annulla</button></div>
+ </div>`;
+ document.body.appendChild(layer);$("paymentAmountMobile").focus();
+}
+function closePaymentModalMobile(){const layer=$("payment-modal-mobile");if(layer)layer.remove()}
+async function confirmPaymentMobile(id){
+ const o=orders.find(x=>x.id===id);if(!o)return closePaymentModalMobile();
+ const raw=$("paymentAmountMobile")?.value.trim()||"";
+ if(!/^\\d+(?:[.,]\\d{1,2})?$/.test(raw)){ $("paymentErrorMobile").textContent="Inserisci un importo valido, ad esempio 14,00.";return; }
+ const amount=Math.round(Number(raw.replace(",", "."))*100)/100;
+ const remaining=Math.max(0,Math.round(((+o.total||0)-(+o.paid||0))*100)/100);
+ if(!(amount>0)){ $("paymentErrorMobile").textContent="L'importo deve essere maggiore di zero.";return; }
+ if(amount>remaining){ $("paymentErrorMobile").textContent="L'importo non può superare il saldo residuo di "+money(remaining)+".";return; }
  try{
-  const o=orders.find(x=>x.id===id);if(!o)return;
-  const remaining=Math.max(0,(+o.total||0)-(+o.paid||0));
-  if(remaining<=0)return alert("Questo ordine è già completamente pagato.");
-  const raw=prompt("Quanto ha pagato il cliente?\\n\\nDa incassare: "+money(remaining),String(remaining).replace(".",","));
-  if(raw===null)return;
-  const amount=num(raw);
-  if(!(amount>0))return alert("Inserisci un importo valido.");
-  if(amount>remaining)return alert("L'importo non può superare il saldo da incassare ("+money(remaining)+").");
-  const date=new Date().toISOString().slice(0,10);
-  const pr=await sb.from("payments").insert({order_id:id,amount,payment_date:date});
-  if(pr.error)throw pr.error;
-  const cr=await sb.from("cash_movements").insert({movement_type:"Entrata",amount,movement_date:date,description:`Pagamento ordine #${o.order_number} — ${o.customer_name}`,order_id:id,created_by:user.id});
-  if(cr.error)throw cr.error;
-  const ur=await sb.from("orders").update({paid:(+o.paid||0)+amount}).eq("id",id);
-  if(ur.error)throw ur.error;
-  await load();
-  toast("Pagamento registrato: "+money(amount));
-  editOrder(id);
+  const date=new Date().toISOString().slice(0,10),newPaid=Math.round(((+o.paid||0)+amount)*100)/100;
+  const pr=await sb.from("payments").insert({order_id:id,amount,payment_date:date});if(pr.error)throw pr.error;
+  const cr=await sb.from("cash_movements").insert({movement_type:"Entrata",amount,movement_date:date,description:`Pagamento ordine #${o.order_number} — ${o.customer_name}`,order_id:id,created_by:user.id});if(cr.error)throw cr.error;
+  const update={paid:newPaid};if(newPaid>=(+o.total||0)-0.005&&o.status!=="Consegnato")update.status="Pagato";
+  const ur=await sb.from("orders").update(update).eq("id",id);if(ur.error)throw ur.error;
+  closePaymentModalMobile();await load();toast("Pagamento registrato: "+money(amount));editOrder(id);
  }catch(e){fail(e)}
 }
 async function deleteOrderMobile(id){
